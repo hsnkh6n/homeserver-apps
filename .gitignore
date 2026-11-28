@@ -1,0 +1,12 @@
+# generated
+HomeServer.xcodeproj/
+build/
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+# macOS
+.DS_Store
+# logs from CI runs
+*.log

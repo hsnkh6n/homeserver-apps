@@ -1,0 +1,57 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apps:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app 2>/dev/null || true
+          xcodebuild -version
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Mac app (SwiftPM, like build-app.sh)
+        run: swift build -c release 2>&1 | tee swiftpm.log
+
+      - name: Mac app (Xcode)
+        run: |
+          set -o pipefail
+          xcodebuild -project HomeServer.xcodeproj -scheme HomeServer-macOS -configuration Debug \
+            -destination 'generic/platform=macOS' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee macos.log | grep -E "error:|warning: .*deprecated|BUILD" || true
+          grep -q "BUILD SUCCEEDED" macos.log
+
+      - name: iPhone / iPad app
+        run: |
+          set -o pipefail
+          xcodebuild -project HomeServer.xcodeproj -scheme HomeServer-iOS -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tee ios.log | grep -E "error:|BUILD" || true
+          grep -q "BUILD SUCCEEDED" ios.log
+
+      - name: Errors
+        if: failure()
+        run: grep -h "error:" swiftpm.log macos.log ios.log 2>/dev/null | sort -u | head -100
+
+      - name: Build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: "*.log"
+          retention-days: 7
